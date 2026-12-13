@@ -9681,3 +9681,73 @@ html[data-theme="dark"] body {
   color: var(--text);
   border-color: var(--border);
 }
+
+
+/* SmartShelf Edit Product modal refinements */
+.edit-product-header span {
+  color: var(--orange);
+}
+
+.edit-image-upload,
+.edit-save-btn {
+  background: var(--orange);
+  border-color: var(--orange);
+}
+
+.edit-image-upload:hover,
+.edit-save-btn:hover {
+  background: #e86600;
+  border-color: #e86600;
+}
+
+.edit-fields input:focus,
+.edit-fields textarea:focus {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(255, 116, 0, 0.10);
+}
+
+.edit-batch-notice {
+  background: var(--orange-soft);
+  color: #a94d08;
+}
+
+.app-layout[data-theme="dark"] .edit-batch-notice {
+  background: #49301f;
+  color: #ffc28f;
+}
+
+.edit-product-header > button:hover,
+.edit-cancel-btn:hover {
+  border-color: var(--orange);
+}
+
+.edit-product-modal {
+  scrollbar-width: thin;
+}
+
+@media (max-width: 650px) {
+  .edit-product-backdrop {
+    padding: 10px;
+    align-items: flex-start;
+  }
+
+  .edit-product-modal {
+    max-height: calc(100vh - 20px);
+    margin: auto 0;
+  }
+}
+
+/* Fix: prevent native select arrows from appearing beside the custom Lucide arrow */
+.products-page .products-select select,
+.app-layout .products-page .products-select select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-image: none !important;
+  padding-right: 42px !important;
+}
+
+.products-page .products-select select::-ms-expand,
+.app-layout .products-page .products-select select::-ms-expand {
+  display: none;
+}

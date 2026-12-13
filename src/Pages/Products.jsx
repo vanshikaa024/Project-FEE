@@ -29,6 +29,16 @@ function Products({
   const [showBatchManager, setShowBatchManager] = useState(false);
   const [editingBatchId, setEditingBatchId] = useState(null);
 
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    description: "",
+    category: "",
+    price: "",
+    minStock: "",
+    image: "",
+  });
+
   const emptyBatchForm = {
     quantityReceived: "",
     remainingQuantity: "",
@@ -295,6 +305,99 @@ function Products({
       setEditingBatchId(null);
       setBatchForm({ ...emptyBatchForm });
     }
+  };
+
+  const openEditProduct = (product) => {
+    setEditingProduct(product);
+    setEditForm({
+      name: product.name || "",
+      description: product.description || "",
+      category: product.category || "",
+      price: String(product.price ?? ""),
+      minStock: String(product.minStock ?? 0),
+      image: product.image || "",
+    });
+  };
+
+  const closeEditProduct = () => {
+    setEditingProduct(null);
+    setEditForm({
+      name: "",
+      description: "",
+      category: "",
+      price: "",
+      minStock: "",
+      image: "",
+    });
+  };
+
+  const handleEditChange = (event) => {
+    const { name, value } = event.target;
+    setEditForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const handleEditImage = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      window.alert("Please select a JPG, PNG or WEBP image.");
+      event.target.value = "";
+      return;
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      window.alert("Image size must be below 2MB.");
+      event.target.value = "";
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setEditForm((current) => ({
+        ...current,
+        image: String(reader.result || ""),
+      }));
+    };
+    reader.onerror = () => window.alert("Unable to read this image. Please try another file.");
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveProductEdit = (event) => {
+    event.preventDefault();
+    if (!editingProduct) return;
+
+    const price = Number(editForm.price);
+    const minStock = Number(editForm.minStock);
+
+    if (
+      !editForm.name.trim() ||
+      !editForm.category.trim() ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isFinite(minStock) ||
+      minStock < 0
+    ) {
+      window.alert("Please enter a valid name, category, selling price and minimum stock level.");
+      return;
+    }
+
+    const updatedProduct = {
+      ...editingProduct,
+      name: editForm.name.trim(),
+      description: editForm.description.trim(),
+      category: editForm.category.trim(),
+      price,
+      minStock,
+      image: editForm.image,
+      // Batch quantities, purchase prices and expiry dates remain unchanged.
+      batches: Array.isArray(editingProduct.batches)
+        ? editingProduct.batches
+        : [],
+    };
+
+    onEditProduct?.(updatedProduct);
+    closeEditProduct();
   };
 
   const getExpiryStatus = (batch) => {
@@ -614,6 +717,16 @@ function Products({
 
                     <td>
                       <div className="products-actions">
+                        <button
+                          type="button"
+                          className="products-action-btn edit"
+                          title={`Edit ${product.name}`}
+                          aria-label={`Edit ${product.name}`}
+                          onClick={() => openEditProduct(product)}
+                        >
+                          <Pencil size={17} />
+                        </button>
+
                         <button
                           type="button"
                           className={`products-action-btn batch ${
@@ -970,6 +1083,156 @@ function Products({
                 </div>
               </form>
             </div>
+          </section>
+        </div>
+      )}
+
+      {editingProduct && (
+        <div
+          className="edit-product-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeEditProduct();
+          }}
+        >
+          <section
+            className="edit-product-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-product-title"
+          >
+            <div className="edit-product-header">
+              <div>
+                <span>PRODUCT MANAGEMENT</span>
+                <h2 id="edit-product-title">Edit Product</h2>
+                <p>Update the details of your existing product.</p>
+              </div>
+              <button type="button" onClick={closeEditProduct} aria-label="Close edit product">
+                <X size={21} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProductEdit}>
+              <div className="edit-product-body">
+                <div className="edit-image-section">
+                  <label>Product Image</label>
+                  <div className="edit-image-preview">
+                    {editForm.image ? (
+                      <img src={editForm.image} alt={`${editForm.name || "Product"} preview`} />
+                    ) : (
+                      <Package size={45} />
+                    )}
+                  </div>
+
+                  <label className="edit-image-upload">
+                    <Pencil size={16} />
+                    Change Image
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      hidden
+                      onChange={handleEditImage}
+                    />
+                  </label>
+
+                  {editForm.image && (
+                    <button
+                      type="button"
+                      className="edit-remove-image"
+                      onClick={() => setEditForm((current) => ({ ...current, image: "" }))}
+                    >
+                      Remove image
+                    </button>
+                  )}
+                  <small>JPG, PNG or WEBP · Maximum 2MB</small>
+                </div>
+
+                <div className="edit-fields">
+                  <label>
+                    Product Name *
+                    <input
+                      name="name"
+                      type="text"
+                      value={editForm.name}
+                      onChange={handleEditChange}
+                      maxLength={100}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Description
+                    <textarea
+                      name="description"
+                      value={editForm.description}
+                      onChange={handleEditChange}
+                      rows="3"
+                      maxLength={500}
+                    />
+                  </label>
+
+                  <label>
+                    Category *
+                    <input
+                      name="category"
+                      type="text"
+                      value={editForm.category}
+                      onChange={handleEditChange}
+                      list="edit-product-categories"
+                      required
+                    />
+                    <datalist id="edit-product-categories">
+                      {categories.map((item) => (
+                        <option key={item} value={item} />
+                      ))}
+                    </datalist>
+                  </label>
+
+                  <div className="edit-fields-row">
+                    <label>
+                      Selling Price (₹) *
+                      <input
+                        name="price"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={editForm.price}
+                        onChange={handleEditChange}
+                        required
+                      />
+                    </label>
+
+                    <label>
+                      Minimum Stock Level *
+                      <input
+                        name="minStock"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={editForm.minStock}
+                        onChange={handleEditChange}
+                        required
+                      />
+                    </label>
+                  </div>
+
+                  <div className="edit-batch-notice">
+                    <Layers size={17} />
+                    <span>
+                      Existing batch quantities, purchase prices and expiry dates will be preserved.
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="edit-product-footer">
+                <button type="button" className="edit-cancel-btn" onClick={closeEditProduct}>
+                  Cancel
+                </button>
+                <button type="submit" className="edit-save-btn">
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}
