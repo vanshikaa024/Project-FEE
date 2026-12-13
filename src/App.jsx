@@ -519,6 +519,7 @@ function SmartShelfApp() {
           sold30: Number(
             product.sold30 ?? matchingDefault?.sold30 ?? 0
           ),
+          batches: Array.isArray(product.batches) ? product.batches : [],
           condition:
             product.condition ||
             matchingDefault?.condition ||
@@ -535,8 +536,7 @@ function SmartShelfApp() {
 
   /* ===================================================
      CRITICAL INVENTORY ALERT
-     Shows the single most urgent low-stock product on
-     Dashboard and Low Stock pages.
+     Only shows on Low Stock; returns on refresh until dismissed.
      =================================================== */
 
   const [showInventoryAlert, setShowInventoryAlert] = useState(false);
@@ -558,27 +558,29 @@ function SmartShelfApp() {
     return ratioA - ratioB;
   })[0] || null;
 
+  const dismissInventoryAlert = () => {
+    localStorage.setItem("smartshelf_inventory_alert_dismissed", "true");
+    setShowInventoryAlert(false);
+  };
+
   useEffect(() => {
-    const alertAlreadyShown = localStorage.getItem("smartshelf_inventory_alert_shown") === "true";
+    const wasDismissed =
+      localStorage.getItem("smartshelf_inventory_alert_dismissed") === "true";
 
-    if (alertAlreadyShown) {
-      setShowInventoryAlert(false);
-      return;
-    }
-
-    const shouldShowOnThisPage =
+    const shouldShow =
       isLoggedIn &&
-      (location.pathname === "/" || location.pathname === "/low-stock");
+      location.pathname === "/low-stock" &&
+      Boolean(criticalProduct) &&
+      !wasDismissed;
 
-    if (shouldShowOnThisPage && criticalProduct) {
-      // Remember that the one-time alert has appeared, so it won't return
-      // after dismissal, navigation, or a page refresh.
-      localStorage.setItem("smartshelf_inventory_alert_shown", "true");
-      setShowInventoryAlert(true);
-    } else {
-      setShowInventoryAlert(false);
-    }
-  }, [isLoggedIn, location.pathname]);
+    setShowInventoryAlert(shouldShow);
+  }, [
+    isLoggedIn,
+    location.pathname,
+    criticalProduct?.id,
+    criticalProduct?.stock,
+    criticalProduct?.minStock,
+  ]);
 
   /* ===================================================
      ORDERS
@@ -920,6 +922,41 @@ function SmartShelfApp() {
 
 
   /* ===================================================
+     UPDATE PRODUCT BATCHES
+     =================================================== */
+
+  const handleUpdateBatches = (productId, batches) => {
+    const validBatches = Array.isArray(batches) ? batches : [];
+
+    setProducts((previous) =>
+      previous.map((item) => {
+        if (Number(item.id) !== Number(productId)) return item;
+
+        const stock = validBatches.reduce(
+          (total, batch) => total + Math.max(0, Number(batch.remainingQuantity || 0)),
+          0
+        );
+
+        const latestBatch = [...validBatches].sort(
+          (a, b) => new Date(b.purchaseDate || 0) - new Date(a.purchaseDate || 0)
+        )[0];
+
+        return {
+          ...item,
+          batches: validBatches,
+          stock,
+          ...(latestBatch
+            ? {
+                price: Number(latestBatch.sellingPrice ?? item.price ?? 0),
+                costPrice: Number(latestBatch.purchasePrice ?? item.costPrice ?? 0),
+              }
+            : {}),
+        };
+      })
+    );
+  };
+
+  /* ===================================================
      EDIT PRODUCT
      =================================================== */
 
@@ -932,7 +969,10 @@ function SmartShelfApp() {
     const priceInput = window.prompt("Selling price (₹):", String(product.price));
     if (priceInput === null) return;
 
-    const stockInput = window.prompt("Stock quantity:", String(product.stock));
+    const isBatchTracked = Array.isArray(product.batches) && product.batches.length > 0;
+    const stockInput = isBatchTracked
+      ? String(product.stock)
+      : window.prompt("Stock quantity:", String(product.stock));
     if (stockInput === null) return;
 
     const price = Number(priceInput);
@@ -944,11 +984,19 @@ function SmartShelfApp() {
     }
 
     setProducts((previous) =>
-      previous.map((item) =>
-        Number(item.id) === Number(product.id)
-          ? { ...item, name: name.trim(), price, stock }
-          : item
-      )
+      previous.map((item) => {
+        if (Number(item.id) !== Number(product.id)) return item;
+        const batches = Array.isArray(item.batches) ? [...item.batches] : [];
+        if (batches.length) {
+          const latestIndex = batches.reduce((latest, batch, index) =>
+            new Date(batch.purchaseDate || 0) >= new Date(batches[latest].purchaseDate || 0)
+              ? index
+              : latest, 0
+          );
+          batches[latestIndex] = { ...batches[latestIndex], sellingPrice: price };
+        }
+        return { ...item, name: name.trim(), price, stock, batches };
+      })
     );
 
     addActivity(`${name.trim()} product details were updated.`, "success");
@@ -1039,11 +1087,20 @@ function SmartShelfApp() {
 
       /* Available stock */
 
-      const availableStock =
-        Number(
-          selectedProduct.stock ||
-            0
-        );
+      const selectedBatches = Array.isArray(selectedProduct.batches)
+        ? selectedProduct.batches
+        : [];
+      const todayForStock = new Date();
+      todayForStock.setHours(0, 0, 0, 0);
+      const availableStock = selectedBatches.length
+        ? selectedBatches.reduce((total, batch) => {
+            const expiry = batch.expiryDate
+              ? new Date(`${batch.expiryDate}T00:00:00`)
+              : null;
+            const isExpired = expiry && expiry < todayForStock;
+            return total + (isExpired ? 0 : Math.max(0, Number(batch.remainingQuantity || 0)));
+          }, 0)
+        : Number(selectedProduct.stock || 0);
 
 
       /* Prevent overselling */
@@ -1066,27 +1123,59 @@ function SmartShelfApp() {
       }
 
 
-      /* Calculate sale */
+      /* Calculate sale. Batch-tracked products use their own prices
+         and consume stock by earliest expiry date (FEFO). */
 
-      const total =
-        Number(
-          selectedProduct.price ||
-            0
-        ) *
-        numericQuantity;
+      const productBatches = selectedBatches;
 
+      let batchAllocations = [];
+      let total = 0;
+      let cost = 0;
 
-      const cost =
-        Number(
-          selectedProduct.costPrice ||
-            0
-        ) *
-        numericQuantity;
+      if (productBatches.length) {
+        let unitsToAllocate = numericQuantity;
+        const orderedBatches = [...productBatches].sort((a, b) => {
+          const expiryA = a.expiryDate ? new Date(a.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+          const expiryB = b.expiryDate ? new Date(b.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+          if (expiryA !== expiryB) return expiryA - expiryB;
+          return new Date(a.purchaseDate || 0) - new Date(b.purchaseDate || 0);
+        });
 
+        for (const batch of orderedBatches) {
+          if (unitsToAllocate <= 0) break;
+          const batchExpiry = batch.expiryDate
+            ? new Date(`${batch.expiryDate}T00:00:00`)
+            : null;
+          if (batchExpiry && batchExpiry < todayForStock) continue;
+          const available = Math.max(0, Number(batch.remainingQuantity || 0));
+          if (!available) continue;
+          const quantityFromBatch = Math.min(available, unitsToAllocate);
+          const sellingPrice = Number(batch.sellingPrice ?? selectedProduct.price ?? 0);
+          const purchasePrice = Number(batch.purchasePrice ?? selectedProduct.costPrice ?? 0);
 
-      const profit =
-        total -
-        cost;
+          batchAllocations.push({
+            batchId: batch.id,
+            quantity: quantityFromBatch,
+            sellingPrice,
+            purchasePrice,
+          });
+          total += sellingPrice * quantityFromBatch;
+          cost += purchasePrice * quantityFromBatch;
+          unitsToAllocate -= quantityFromBatch;
+        }
+
+        if (unitsToAllocate > 0) {
+          return {
+            success: false,
+            message: `Only ${numericQuantity - unitsToAllocate} units are available in the current batches.`,
+          };
+        }
+      } else {
+        total = Number(selectedProduct.price || 0) * numericQuantity;
+        cost = Number(selectedProduct.costPrice || 0) * numericQuantity;
+      }
+
+      const profit = total - cost;
 
 
       /* Generate next order number */
@@ -1156,6 +1245,9 @@ function SmartShelfApp() {
         profit:
           profit,
 
+        batchAllocations:
+          batchAllocations,
+
         date:
           new Date().toLocaleDateString(
             "en-IN",
@@ -1195,24 +1287,33 @@ function SmartShelfApp() {
               }
 
 
+              if (Array.isArray(product.batches) && product.batches.length) {
+                const allocationById = new Map(
+                  batchAllocations.map((allocation) => [String(allocation.batchId), allocation.quantity])
+                );
+                const batches = product.batches.map((batch) => ({
+                  ...batch,
+                  remainingQuantity: Math.max(
+                    0,
+                    Number(batch.remainingQuantity || 0) -
+                      Number(allocationById.get(String(batch.id)) || 0)
+                  ),
+                }));
+                return {
+                  ...product,
+                  batches,
+                  stock: batches.reduce(
+                    (sum, batch) => sum + Number(batch.remainingQuantity || 0),
+                    0
+                  ),
+                  sold30: Number(product.sold30 || 0) + numericQuantity,
+                };
+              }
+
               return {
-
                 ...product,
-
-                stock:
-                  Number(
-                    product.stock ||
-                      0
-                  ) -
-                  numericQuantity,
-
-                sold30:
-                  Number(
-                    product.sold30 ||
-                      0
-                  ) +
-                  numericQuantity,
-
+                stock: Number(product.stock || 0) - numericQuantity,
+                sold30: Number(product.sold30 || 0) + numericQuantity,
               };
 
             }
@@ -1343,17 +1444,31 @@ function SmartShelfApp() {
               }
 
 
+              if (Array.isArray(item.batches) && item.batches.length) {
+                const newBatch = {
+                  id: `B-${Date.now()}`,
+                  quantityReceived: qty,
+                  remainingQuantity: qty,
+                  purchasePrice: Number(item.costPrice || 0),
+                  sellingPrice: Number(item.price || 0),
+                  purchaseDate: new Date().toISOString().slice(0, 10),
+                  supplier: "",
+                  expiryDate: "",
+                };
+                const batches = [...item.batches, newBatch];
+                return {
+                  ...item,
+                  batches,
+                  stock: batches.reduce(
+                    (sum, batch) => sum + Number(batch.remainingQuantity || 0),
+                    0
+                  ),
+                };
+              }
+
               return {
-
                 ...item,
-
-                stock:
-                  Number(
-                    item.stock ||
-                      0
-                  ) +
-                  qty,
-
+                stock: Number(item.stock || 0) + qty,
               };
 
             }
@@ -1784,6 +1899,7 @@ const generateReport = () => {
                   onAddProduct={() => navigate("/add-product")}
                   onEditProduct={handleEditProduct}
                   onDeleteProduct={handleDeleteProduct}
+                  onUpdateBatches={handleUpdateBatches}
                 />
 
               }
@@ -1936,7 +2052,7 @@ const generateReport = () => {
               role="presentation"
               onMouseDown={(event) => {
                 if (event.target === event.currentTarget) {
-                  setShowInventoryAlert(false);
+                  dismissInventoryAlert();
                 }
               }}
             >
@@ -2021,10 +2137,7 @@ const generateReport = () => {
                   <button
                     type="button"
                     className="inventory-alert-view"
-                    onClick={() => {
-                      setShowInventoryAlert(false);
-                      navigate("/low-stock");
-                    }}
+                    onClick={() => navigate("/low-stock")}
                   >
                     View Low Stock
                   </button>

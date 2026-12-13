@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from "react";
 import {
   Search,
@@ -8,6 +9,8 @@ import {
   Package,
   SlidersHorizontal,
   X,
+  Layers,
+  CalendarDays,
 } from "lucide-react";
 
 function Products({
@@ -16,11 +19,27 @@ function Products({
   onAddProduct,
   onEditProduct,
   onDeleteProduct,
+  onUpdateBatches,
 }) {
   const [search, setSearch] = useState(navbarSearchTerm);
   const [category, setCategory] = useState("all");
   const [stockStatus, setStockStatus] = useState("all");
   const [sortBy, setSortBy] = useState("best-selling");
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [showBatchManager, setShowBatchManager] = useState(false);
+  const [editingBatchId, setEditingBatchId] = useState(null);
+
+  const emptyBatchForm = {
+    quantityReceived: "",
+    remainingQuantity: "",
+    purchasePrice: "",
+    sellingPrice: "",
+    purchaseDate: new Date().toISOString().slice(0, 10),
+    supplier: "",
+    expiryDate: "",
+  };
+
+  const [batchForm, setBatchForm] = useState(emptyBatchForm);
 
   useEffect(() => {
     setSearch(navbarSearchTerm);
@@ -114,6 +133,184 @@ function Products({
 
     return result;
   }, [products, search, category, stockStatus, sortBy]);
+
+  const openBatchManager = (product) => {
+    setSelectedProduct(product);
+    setShowBatchManager(true);
+    setEditingBatchId(null);
+    setBatchForm({ ...emptyBatchForm });
+  };
+
+  const closeBatchManager = () => {
+    setShowBatchManager(false);
+    setSelectedProduct(null);
+    setEditingBatchId(null);
+    setBatchForm({ ...emptyBatchForm });
+  };
+
+  const handleBatchFormChange = (event) => {
+    const { name, value } = event.target;
+
+    setBatchForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "quantityReceived" && !editingBatchId
+        ? { remainingQuantity: value }
+        : {}),
+    }));
+  };
+
+  const handleSaveBatch = (event) => {
+    event.preventDefault();
+
+    if (!selectedProduct) return;
+
+    const quantityReceived = Number(batchForm.quantityReceived);
+    const remainingQuantity = Number(batchForm.remainingQuantity);
+    const purchasePrice = Number(batchForm.purchasePrice);
+    const sellingPrice = Number(batchForm.sellingPrice);
+
+    if (
+      !Number.isFinite(quantityReceived) || quantityReceived <= 0 ||
+      !Number.isFinite(remainingQuantity) || remainingQuantity < 0 ||
+      remainingQuantity > quantityReceived ||
+      !Number.isFinite(purchasePrice) || purchasePrice < 0 ||
+      !Number.isFinite(sellingPrice) || sellingPrice < 0
+    ) {
+      window.alert(
+        "Enter valid quantities and prices. Remaining quantity cannot exceed quantity received."
+      );
+      return;
+    }
+
+    let batches = Array.isArray(selectedProduct.batches)
+      ? [...selectedProduct.batches]
+      : [];
+
+    // Convert existing untracked stock into an opening batch only once.
+    if (batches.length === 0 && Number(selectedProduct.stock || 0) > 0) {
+      const openingStock = Number(selectedProduct.stock || 0);
+
+      batches.push({
+        id: `OPENING-${selectedProduct.id}`,
+        quantityReceived: openingStock,
+        remainingQuantity: openingStock,
+        purchasePrice: Number(selectedProduct.costPrice || 0),
+        sellingPrice: Number(selectedProduct.price || 0),
+        purchaseDate: "",
+        supplier: "",
+        expiryDate: "",
+        isOpeningBatch: true,
+      });
+    }
+
+    const batchData = {
+      quantityReceived,
+      remainingQuantity,
+      purchasePrice,
+      sellingPrice,
+      purchaseDate: batchForm.purchaseDate,
+      supplier: batchForm.supplier.trim(),
+      expiryDate: batchForm.expiryDate || "",
+    };
+
+    if (editingBatchId) {
+      batches = batches.map((batch) =>
+        String(batch.id) === String(editingBatchId)
+          ? { ...batch, ...batchData }
+          : batch
+      );
+    } else {
+      batches.push({
+        id: `B-${Date.now()}`,
+        ...batchData,
+      });
+    }
+
+    onUpdateBatches?.(selectedProduct.id, batches);
+
+    setSelectedProduct((current) => ({
+      ...current,
+      batches,
+      stock: batches.reduce(
+        (sum, batch) => sum + Number(batch.remainingQuantity || 0),
+        0
+      ),
+    }));
+
+    setEditingBatchId(null);
+    setBatchForm({ ...emptyBatchForm });
+  };
+
+  const handleEditBatch = (batch) => {
+    setEditingBatchId(batch.id);
+
+    setBatchForm({
+      quantityReceived: String(
+        batch.quantityReceived ?? batch.remainingQuantity ?? 0
+      ),
+      remainingQuantity: String(batch.remainingQuantity ?? 0),
+      purchasePrice: String(batch.purchasePrice ?? 0),
+      sellingPrice: String(batch.sellingPrice ?? 0),
+      purchaseDate: batch.purchaseDate || "",
+      supplier: batch.supplier || "",
+      expiryDate: batch.expiryDate || "",
+    });
+  };
+
+  const handleDeleteBatch = (batch) => {
+    if (!selectedProduct) return;
+
+    if (batch.isOpeningBatch) {
+      window.alert(
+        "The opening stock batch cannot be deleted. You can edit its quantities instead."
+      );
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `Delete batch ${batch.id}? Its remaining stock will be removed.`
+      )
+    ) {
+      return;
+    }
+
+    const batches = (selectedProduct.batches || []).filter(
+      (item) => String(item.id) !== String(batch.id)
+    );
+
+    onUpdateBatches?.(selectedProduct.id, batches);
+
+    setSelectedProduct((current) => ({
+      ...current,
+      batches,
+      stock: batches.reduce(
+        (sum, item) => sum + Number(item.remainingQuantity || 0),
+        0
+      ),
+    }));
+
+    if (String(editingBatchId) === String(batch.id)) {
+      setEditingBatchId(null);
+      setBatchForm({ ...emptyBatchForm });
+    }
+  };
+
+  const getExpiryStatus = (batch) => {
+    if (!batch.expiryDate) return "Not applicable";
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const expiry = new Date(`${batch.expiryDate}T00:00:00`);
+    const daysLeft = Math.ceil((expiry - today) / 86400000);
+
+    if (daysLeft < 0) return "Expired";
+    if (daysLeft <= 30) return "Expiring soon";
+
+    return "Safe";
+  };
 
   const formatPrice = (price) =>
     `₹${Number(price || 0).toLocaleString("en-IN")}`;
@@ -417,7 +614,19 @@ function Products({
 
                     <td>
                       <div className="products-actions">
-                       
+                        <button
+                          type="button"
+                          className={`products-action-btn batch ${
+                            product.batches?.length > 0
+                              ? "has-batches"
+                              : "no-batches"
+                          }`}
+                          title={`Manage batches for ${product.name}`}
+                          aria-label={`Manage batches for ${product.name}`}
+                          onClick={() => openBatchManager(product)}
+                        >
+                          <Layers size={17} />
+                        </button>
 
                         <button
                           type="button"
@@ -471,6 +680,299 @@ function Products({
           </span>
         </div>
       </section>
+
+      {showBatchManager && selectedProduct && (
+        <div
+          className="batch-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeBatchManager();
+            }
+          }}
+        >
+          <section
+            className="batch-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-modal-title"
+          >
+            <div className="batch-modal-heading">
+              <div>
+                <span className="batch-modal-eyebrow">
+                  PRODUCT INVENTORY
+                </span>
+
+                <h2 id="batch-modal-title">Manage Batches</h2>
+
+                <p>
+                  {selectedProduct.name} ·{" "}
+                  {Number(selectedProduct.stock || 0)} units in stock
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className="batch-modal-close"
+                onClick={closeBatchManager}
+                aria-label="Close batch manager"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="batch-modal-content">
+              <div className="batch-list-heading">
+                <div>
+                  <h3>Existing batches</h3>
+                  <p>
+                    Each batch keeps its own purchase price, selling price
+                    and optional expiry date.
+                  </p>
+                </div>
+
+                <span className="batch-count">
+                  {(selectedProduct.batches || []).length} batches
+                </span>
+              </div>
+
+              {(selectedProduct.batches || []).length > 0 ? (
+                <div className="batch-list">
+                  {(selectedProduct.batches || []).map((batch) => {
+                    const expiryStatus = getExpiryStatus(batch);
+
+                    return (
+                      <article className="batch-item" key={batch.id}>
+                        <div className="batch-item-top">
+                          <div>
+                            <strong>{batch.id}</strong>
+
+                            {batch.isOpeningBatch && (
+                              <span className="batch-opening-label">
+                                Opening stock
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="batch-item-actions">
+                            <button
+                              type="button"
+                              onClick={() => handleEditBatch(batch)}
+                              aria-label={`Edit ${batch.id}`}
+                              title="Edit batch"
+                            >
+                              <Pencil size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBatch(batch)}
+                              aria-label={`Delete ${batch.id}`}
+                              title="Delete batch"
+                              disabled={batch.isOpeningBatch}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="batch-item-grid">
+                          <div>
+                            <span>Remaining</span>
+                            <strong>
+                              {Number(batch.remainingQuantity || 0)} units
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>Purchase price</span>
+                            <strong>
+                              {formatPrice(batch.purchasePrice)}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>Selling price</span>
+                            <strong>
+                              {formatPrice(batch.sellingPrice)}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>Purchase date</span>
+                            <strong>
+                              {batch.purchaseDate || "Not recorded"}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>Supplier</span>
+                            <strong>
+                              {batch.supplier || "Not specified"}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>Expiry</span>
+                            <strong>
+                              {batch.expiryDate || "Not applicable"}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`batch-expiry-status ${expiryStatus
+                            .toLowerCase()
+                            .replaceAll(" ", "-")}`}
+                        >
+                          {expiryStatus}
+                        </span>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="batch-empty-state">
+                  <Layers size={25} />
+                  <strong>No batches added yet</strong>
+
+                  <span>
+                    Add a batch when new stock arrives. Your current stock
+                    will be saved as an opening batch automatically.
+                  </span>
+                </div>
+              )}
+
+              <form className="batch-form" onSubmit={handleSaveBatch}>
+                <div className="batch-form-heading">
+                  <div>
+                    <h3>
+                      {editingBatchId ? "Edit batch" : "Add new batch"}
+                    </h3>
+
+                    <p>
+                      Expiry date is optional. Leave it blank for products
+                      that do not expire.
+                    </p>
+                  </div>
+
+                  {editingBatchId && (
+                    <button
+                      type="button"
+                      className="batch-cancel-edit"
+                      onClick={() => {
+                        setEditingBatchId(null);
+                        setBatchForm({ ...emptyBatchForm });
+                      }}
+                    >
+                      Cancel edit
+                    </button>
+                  )}
+                </div>
+
+                <div className="batch-form-grid">
+                  <label>
+                    Quantity received
+                    <input
+                      name="quantityReceived"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={batchForm.quantityReceived}
+                      onChange={handleBatchFormChange}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Remaining quantity
+                    <input
+                      name="remainingQuantity"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={batchForm.remainingQuantity}
+                      onChange={handleBatchFormChange}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Purchase price (₹)
+                    <input
+                      name="purchasePrice"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={batchForm.purchasePrice}
+                      onChange={handleBatchFormChange}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Selling price (₹)
+                    <input
+                      name="sellingPrice"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={batchForm.sellingPrice}
+                      onChange={handleBatchFormChange}
+                      required
+                    />
+                  </label>
+
+                  <label>
+                    Purchase date
+                    <input
+                      name="purchaseDate"
+                      type="date"
+                      value={batchForm.purchaseDate}
+                      onChange={handleBatchFormChange}
+                    />
+                  </label>
+
+                  <label>
+                    Supplier (optional)
+                    <input
+                      name="supplier"
+                      type="text"
+                      placeholder="Supplier name"
+                      value={batchForm.supplier}
+                      onChange={handleBatchFormChange}
+                    />
+                  </label>
+
+                  <label className="batch-expiry-field">
+                    Expiry date (optional)
+                    <input
+                      name="expiryDate"
+                      type="date"
+                      value={batchForm.expiryDate}
+                      onChange={handleBatchFormChange}
+                    />
+                  </label>
+                </div>
+
+                <div className="batch-form-footer">
+                  <span>
+                    <CalendarDays size={15} />
+                    No expiry date = Not applicable
+                  </span>
+
+                  <button
+                    type="submit"
+                    className="products-add-btn"
+                  >
+                    <Plus size={17} />
+                    {editingBatchId ? "Save changes" : "Add batch"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

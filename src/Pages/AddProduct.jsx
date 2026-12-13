@@ -1,559 +1,510 @@
-import { useState } from "react";
 
+import { useState, useEffect } from "react";
 import {
-  PackagePlus,
-  IndianRupee,
-  Boxes,
-  Tag,
-  CheckCircle,
-  Image as ImageIcon
+  ArrowLeft, ImagePlus, RefreshCw, Trash2, Plus,
+  Eye, Package, CalendarDays, Save, X, TrendingUp
 } from "lucide-react";
 
-import { useNavigate } from "react-router";
+const defaultCategories = [
+  "Food & Beverages",
+  "Household",
+  "Personal Care",
+  "Electronics",
+  "Stationery"
+];
 
+const suppliers = [
+  "ABC Wholesale",
+  "XYZ Distributors",
+  "Local Supplier"
+];
 
-function AddProduct({
-  onAddProduct
-}) {
+function AddProduct({ onCancel, onSave }) {
+  const [categories, setCategories] = useState(() => {
+    return JSON.parse(localStorage.getItem("smartshelf_categories"))
+      || defaultCategories;
+  });
 
-  const navigate =
-    useNavigate();
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    category: "",
+    sellingPrice: "",
+    minStock: "",
+    quantity: "",
+    purchasePrice: "",
+    supplier: "",
+    purchaseDate: new Date().toISOString().slice(0, 10),
+    expiryDate: ""
+  });
 
+  const [image, setImage] = useState("");
+  const [newCategory, setNewCategory] = useState("");
+  const [showCategoryInput, setShowCategoryInput] = useState(false);
 
-  const [form, setForm] =
-    useState({
+  const [products, setProducts] = useState(() => {
+    return JSON.parse(localStorage.getItem("smartshelf_products")) || [];
+  });
 
-      name: "",
+  const updateField = (e) => {
+    const { name, value } = e.target;
+    setForm(prev => ({ ...prev, [name]: value }));
+  };
 
-      category:
-        "Electronics",
+  const handleImage = (e) => {
+    const file = e.target.files[0];
 
-      price: "",
+    if (!file) return;
 
-      costPrice: "",
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      alert("Please select a JPG, PNG or WEBP image.");
+      e.target.value = "";
+      return;
+    }
 
-      stock: "",
+    if (file.size > 2 * 1024 * 1024) {
+      alert("Image size should be less than 2MB.");
+      e.target.value = "";
+      return;
+    }
 
-      minStock: "",
+    const reader = new FileReader();
 
-      condition:
-        "Good",
+    reader.onload = () => {
+      setImage(reader.result);
+    };
 
-      image: ""
+    reader.readAsDataURL(file);
+  };
 
-    });
+  const addCategory = () => {
+    const category = newCategory.trim();
 
+    if (!category) return;
 
-  const [message, setMessage] =
-    useState("");
+    if (categories.some(c => c.toLowerCase() === category.toLowerCase())) {
+      alert("Category already exists.");
+      return;
+    }
 
+    const updated = [...categories, category];
 
-  const handleChange =
-    (event) => {
+    setCategories(updated);
+    localStorage.setItem("smartshelf_categories", JSON.stringify(updated));
 
+    setForm(prev => ({ ...prev, category }));
+    setNewCategory("");
+    setShowCategoryInput(false);
+  };
+
+  const sellingPrice = Number(form.sellingPrice) || 0;
+  const purchasePrice = Number(form.purchasePrice) || 0;
+  const profit = sellingPrice - purchasePrice;
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+
+    if (!form.name.trim() || !form.category ||
+        !form.sellingPrice || !form.quantity ||
+        !form.purchasePrice || !form.purchaseDate) {
+      alert("Please fill all required fields.");
+      return;
+    }
+
+    if (sellingPrice <= 0 || purchasePrice <= 0 ||
+        Number(form.quantity) <= 0) {
+      alert("Prices and quantity must be greater than zero.");
+      return;
+    }
+
+    if (form.expiryDate && form.expiryDate < form.purchaseDate) {
+      alert("Expiry date cannot be before purchase date.");
+      return;
+    }
+
+    const product = {
+      id: Date.now(),
+      name: form.name.trim(),
+      description: form.description,
+      category: form.category,
+      image,
+      sellingPrice,
+      minStock: Number(form.minStock) || 0,
+      stock: Number(form.quantity),
+      batches: [
+        {
+          batchId: Date.now(),
+          quantity: Number(form.quantity),
+          remainingQuantity: Number(form.quantity),
+          purchasePrice,
+          supplier: form.supplier,
+          purchaseDate: form.purchaseDate,
+          expiryDate: form.expiryDate || null
+        }
+      ]
+    };
+
+    const updatedProducts = [...products, product];
+
+    localStorage.setItem(
+      "smartshelf_products",
+      JSON.stringify(updatedProducts)
+    );
+
+    setProducts(updatedProducts);
+
+    if (onSave) {
+      onSave(product);
+    } else {
+      alert("Product added successfully!");
       setForm({
-        ...form,
-
-        [event.target.name]:
-          event.target.value
+        name: "",
+        description: "",
+        category: "",
+        sellingPrice: "",
+        minStock: "",
+        quantity: "",
+        purchasePrice: "",
+        supplier: "",
+        purchaseDate: new Date().toISOString().slice(0, 10),
+        expiryDate: ""
       });
-
-    };
-
-
-  const handleSubmit =
-    (event) => {
-
-      event.preventDefault();
-
-
-      if (
-        !form.name ||
-        !form.price ||
-        !form.costPrice ||
-        !form.stock ||
-        !form.minStock
-      ) {
-
-        setMessage(
-          "Please fill all required fields."
-        );
-
-        return;
-      }
-
-
-      onAddProduct({
-
-        ...form,
-
-        price:
-          Number(form.price),
-
-        costPrice:
-          Number(form.costPrice),
-
-        stock:
-          Number(form.stock),
-
-        minStock:
-          Number(form.minStock),
-
-        sold30: 0,
-
-        image:
-          form.image.trim()
-
-      });
-
-
-      setMessage(
-        `${form.name} has been successfully added.`
-      );
-
-
-      setTimeout(() => {
-
-        navigate(
-          "/products"
-        );
-
-      }, 1000);
-
-    };
-
+      setImage("");
+    }
+  };
 
   return (
+    <div className="add-product-page">
 
-    <main className="page">
-
-      {/* HEADER */}
-
-      <div className="page-heading">
+      <div className="add-product-heading">
+        <button className="back-btn" onClick={onCancel}>
+          <ArrowLeft size={22} />
+        </button>
 
         <div>
-
-          <p className="eyebrow">
-            PRODUCT REGISTRATION
-          </p>
-
-          <h1>
-            Register a New Product
-          </h1>
-
-          <p className="page-subtitle">
-            Add a product to SmartShelf and define
-            how much stock should normally be maintained.
-          </p>
-
+          <h1>Add Product</h1>
+          <p>Add a new product to your inventory</p>
         </div>
-
       </div>
 
-
-      {/* FORM CARD */}
-
-      <section className="form-card">
-
-        <div className="form-card-header">
-
-          <div className="large-form-icon">
-
-            <PackagePlus
-              size={26}
-            />
-
-          </div>
-
-
-          <div>
-
-            <h2>
-              Product Information
-            </h2>
-
-            <p>
-              Enter the basic details used to
-              track this product.
-            </p>
-
-          </div>
-
-        </div>
-
-
-        <form
-          onSubmit={handleSubmit}
-        >
-
-          <div className="form-grid">
-
-            {/* PRODUCT NAME */}
-
-            <div className="form-group">
-
-              <label>
-                Product Name *
-              </label>
-
-              <div className="input-with-icon">
-
-                <PackagePlus
-                  size={18}
-                />
-
-                <input
-                  name="name"
-                  value={form.name}
-                  onChange={handleChange}
-                  placeholder="e.g. Wireless Mouse"
-                  required
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* CATEGORY */}
-
-            <div className="form-group">
-
-              <label>
-                Category *
-              </label>
-
-              <div className="input-with-icon">
-
-                <Tag
-                  size={18}
-                />
-
-                <select
-                  name="category"
-                  value={form.category}
-                  onChange={handleChange}
-                >
-
-                  <option>
-                    Electronics
-                  </option>
-
-                  <option>
-                    Accessories
-                  </option>
-
-                  <option>
-                    Stationery
-                  </option>
-
-                  <option>
-                    Furniture
-                  </option>
-
-                  <option>
-                    Other
-                  </option>
-
-                </select>
-
-              </div>
-
-            </div>
-
-
-            {/* SELLING PRICE */}
-
-            <div className="form-group">
-
-              <label>
-                Selling Price *
-              </label>
-
-              <div className="input-with-icon">
-
-                <IndianRupee
-                  size={18}
-                />
-
-                <input
-                  type="number"
-                  name="price"
-                  value={form.price}
-                  onChange={handleChange}
-                  placeholder="599"
-                  min="0"
-                  required
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* COST PRICE */}
-
-            <div className="form-group">
-
-              <label>
-                Cost Price *
-              </label>
-
-              <div className="input-with-icon">
-
-                <IndianRupee
-                  size={18}
-                />
-
-                <input
-                  type="number"
-                  name="costPrice"
-                  value={form.costPrice}
-                  onChange={handleChange}
-                  placeholder="350"
-                  min="0"
-                  required
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* INITIAL STOCK */}
-
-            <div className="form-group">
-
-              <label>
-                Initial Stock *
-              </label>
-
-              <div className="input-with-icon">
-
-                <Boxes
-                  size={18}
-                />
-
-                <input
-                  type="number"
-                  name="stock"
-                  value={form.stock}
-                  onChange={handleChange}
-                  placeholder="25"
-                  min="0"
-                  required
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* MIN STOCK */}
-
-            <div className="form-group">
-
-              <label>
-                Minimum Stock Level *
-              </label>
-
-              <div className="input-with-icon">
-
-                <Boxes
-                  size={18}
-                />
-
-                <input
-                  type="number"
-                  name="minStock"
-                  value={form.minStock}
-                  onChange={handleChange}
-                  placeholder="10"
-                  min="0"
-                  required
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* CONDITION */}
-
-            <div className="form-group">
-
-              <label>
-                Product Condition
-              </label>
-
-              <select
-                name="condition"
-                value={form.condition}
-                onChange={handleChange}
-              >
-
-                <option>
-                  Good
-                </option>
-
-                <option>
-                  New
-                </option>
-
-                <option>
-                  Damaged
-                </option>
-
-                <option>
-                  Returned
-                </option>
-
-              </select>
-
-            </div>
-
-
-            {/* IMAGE URL */}
-
-            <div className="form-group">
-
-              <label>
-                Product Image URL
-              </label>
-
-              <div className="input-with-icon">
-
-                <ImageIcon
-                  size={18}
-                />
-
-                <input
-                  type="url"
-                  name="image"
-                  value={form.image}
-                  onChange={handleChange}
-                  placeholder="https://example.com/product.jpg"
-                />
-
-              </div>
-
-            </div>
-
-
-            {/* IMAGE PREVIEW */}
-
-            {form.image && (
-
-              <div className="form-group full-width">
-
-                <label>
-                  Image Preview
-                </label>
-
-                <div className="add-product-image-preview">
-
-                  <img
-                    src={form.image}
-                    alt="Product preview"
-
-                    onError={(event) => {
-
-                      event.currentTarget.style.display =
-                        "none";
-
-                      const fallback =
-                        event.currentTarget
-                          .nextElementSibling;
-
-                      if (fallback) {
-                        fallback.style.display =
-                          "flex";
-                      }
-
-                    }}
-                  />
-
-
-                  <div
-                    className="image-preview-fallback"
-                    style={{
-                      display: "none"
-                    }}
-                  >
-
-                    <ImageIcon
-                      size={40}
+      <form onSubmit={handleSubmit}>
+        <div className="product-layout">
+
+          <div className="product-main">
+
+            <div className="product-details-card">
+
+              <div className="image-section">
+                <h3>Product Image</h3>
+
+                <div className="image-preview-box">
+                  {image ? (
+                    <img src={image} alt="Product preview" />
+                  ) : (
+                    <div className="image-placeholder">
+                      <ImagePlus size={38} />
+                      <span>No image selected</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="image-actions">
+                  <label className="upload-btn">
+                    <RefreshCw size={17} />
+                    {image ? "Replace" : "Upload Image"}
+
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleImage}
+                      hidden
                     />
+                  </label>
 
-                    <span>
-                      Image could not be loaded
-                    </span>
+                  {image && (
+                    <button
+                      type="button"
+                      className="remove-btn"
+                      onClick={() => setImage("")}
+                    >
+                      <Trash2 size={16} />
+                      Remove
+                    </button>
+                  )}
+                </div>
 
+                <small>JPG, PNG, WEBP · Maximum 2MB</small>
+              </div>
+
+              <div className="product-fields">
+
+                <div className="field">
+                  <label>Product Name *</label>
+                  <input
+                    name="name"
+                    value={form.name}
+                    onChange={updateField}
+                    placeholder="Enter product name"
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Description (Optional)</label>
+                  <textarea
+                    name="description"
+                    value={form.description}
+                    onChange={updateField}
+                    placeholder="Enter product description"
+                    rows="3"
+                  />
+                </div>
+
+                <div className="field">
+                  <label>Category *</label>
+
+                  <div className="category-row">
+                    <select
+                      name="category"
+                      value={form.category}
+                      onChange={updateField}
+                      required
+                    >
+                      <option value="">Select category</option>
+                      {categories.map(category => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      className="new-category-btn"
+                      onClick={() => setShowCategoryInput(!showCategoryInput)}
+                    >
+                      <Plus size={16} />
+                      Add New
+                    </button>
                   </div>
 
+                  {showCategoryInput && (
+                    <div className="new-category-input">
+                      <input
+                        value={newCategory}
+                        onChange={e => setNewCategory(e.target.value)}
+                        placeholder="Enter category name"
+                      />
+                      <button type="button" onClick={addCategory}>
+                        Add
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="two-fields">
+                  <div className="field">
+                    <label>Selling Price (₹) *</label>
+                    <input
+                      type="number"
+                      name="sellingPrice"
+                      min="0.01"
+                      step="0.01"
+                      value={form.sellingPrice}
+                      onChange={updateField}
+                      placeholder="0.00"
+                      required
+                    />
+                    <small>Price charged to customers</small>
+                  </div>
+
+                  <div className="field">
+                    <label>Minimum Stock Level</label>
+                    <input
+                      type="number"
+                      name="minStock"
+                      min="0"
+                      value={form.minStock}
+                      onChange={updateField}
+                      placeholder="10"
+                    />
+                    <small>Alert when stock is low</small>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <div className="batch-card">
+              <h3>
+                <Package size={22} />
+                Initial Stock & Batch Details
+              </h3>
+
+              <div className="three-fields">
+
+                <div className="field">
+                  <label>Stock Quantity *</label>
+                  <input
+                    type="number"
+                    name="quantity"
+                    min="1"
+                    value={form.quantity}
+                    onChange={updateField}
+                    placeholder="100"
+                    required
+                  />
+                  <small>Initial stock quantity</small>
+                </div>
+
+                <div className="field">
+                  <label>Purchase Price (₹) *</label>
+                  <input
+                    type="number"
+                    name="purchasePrice"
+                    min="0.01"
+                    step="0.01"
+                    value={form.purchasePrice}
+                    onChange={updateField}
+                    placeholder="0.00"
+                    required
+                  />
+                  <small>Price paid to supplier</small>
+                </div>
+
+                <div className="field">
+                  <label>Supplier</label>
+                  <select
+                    name="supplier"
+                    value={form.supplier}
+                    onChange={updateField}
+                  >
+                    <option value="">Select supplier</option>
+                    {suppliers.map(supplier => (
+                      <option key={supplier} value={supplier}>
+                        {supplier}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
               </div>
 
-            )}
+              <div className="three-fields date-fields">
 
-          </div>
+                <div className="field">
+                  <label>Purchase Date *</label>
+                  <input
+                    type="date"
+                    name="purchaseDate"
+                    value={form.purchaseDate}
+                    onChange={updateField}
+                    required
+                  />
+                </div>
 
+                <div className="field">
+                  <label>Expiry Date (Optional)</label>
+                  <input
+                    type="date"
+                    name="expiryDate"
+                    min={form.purchaseDate}
+                    value={form.expiryDate}
+                    onChange={updateField}
+                  />
+                </div>
 
-          {/* MESSAGE */}
+                <div className="expiry-note">
+                  <CalendarDays size={20} />
+                  Expiry date is optional for non-perishable products.
+                </div>
 
-          {message && (
-
-            <div className="success-message">
-
-              <CheckCircle
-                size={18}
-              />
-
-              {message}
-
+              </div>
             </div>
 
-          )}
+            <div className="form-actions">
+              <button type="submit" className="save-btn">
+                <Save size={18} />
+                Save Product
+              </button>
 
-
-          {/* ACTIONS */}
-
-          <div className="form-actions">
-
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() =>
-                navigate("/products")
-              }
-            >
-              Cancel
-            </button>
-
-
-            <button
-              type="submit"
-              className="primary-btn"
-            >
-
-              <PackagePlus
-                size={18}
-              />
-
-              Add Product
-
-            </button>
+              <button
+                type="button"
+                className="cancel-btn"
+                onClick={onCancel}
+              >
+                <X size={18} />
+                Cancel
+              </button>
+            </div>
 
           </div>
 
-        </form>
+          <aside className="product-preview-card">
+            <h3>
+              <Eye size={21} />
+              Product Preview
+            </h3>
 
-      </section>
+            <div className="large-preview">
+              {image ? (
+                <img src={image} alt="Product" />
+              ) : (
+                <Package size={65} />
+              )}
+            </div>
 
-    </main>
+            <h2>{form.name || "Product Name"}</h2>
+
+            <span className="category-tag">
+              {form.category || "Category"}
+            </span>
+
+            <div className="preview-price-row">
+              <strong>₹{sellingPrice.toFixed(2)}</strong>
+              <span className={
+                Number(form.quantity) > 0 ? "in-stock" : "out-stock"
+              }>
+                {Number(form.quantity) > 0 ? "In Stock" : "No Stock"}
+              </span>
+            </div>
+
+            <hr />
+
+            <h4>
+              <Package size={19} />
+              Batch Information
+            </h4>
+
+            <div className="batch-info">
+              <p>Quantity: {form.quantity || 0} units</p>
+              <p>Purchase Price: ₹{purchasePrice.toFixed(2)} per unit</p>
+              <p>Supplier: {form.supplier || "Not selected"}</p>
+              <p>Purchase Date: {form.purchaseDate || "—"}</p>
+              <p>Expiry Date: {form.expiryDate || "—"}</p>
+            </div>
+
+            <div className="profit-box">
+              <h4>
+                <TrendingUp size={18} />
+                Expected Profit per Unit
+              </h4>
+
+              <strong className={profit < 0 ? "negative-profit" : ""}>
+                ₹{profit.toFixed(2)}
+              </strong>
+
+              <small>
+                (₹{sellingPrice.toFixed(2)} − ₹{purchasePrice.toFixed(2)})
+              </small>
+            </div>
+
+          </aside>
+
+        </div>
+      </form>
+    </div>
   );
 }
-
 
 export default AddProduct;
