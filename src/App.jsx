@@ -1,7 +1,7 @@
 import "./App.css";
 import "./index.css";
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import {
   BrowserRouter,
@@ -16,13 +16,14 @@ import Sidebar from "./Components/Sidebar";
 import Navbar from "./Components/Navbar";
 import Login from "./Components/Login";
 
-import Dashboard from "./Pages/Dashboard";
-import Products from "./Pages/Products";
-import AddProduct from "./Pages/AddProduct";
-import LowStock from "./Pages/LowStock";
-import Orders from "./Pages/Orders";
-import Analytics from "./Pages/Analytics";
-import Notifications from "./Pages/Notifications";
+// Page components are loaded only when their routes are first visited.
+const Dashboard = lazy(() => import("./Pages/Dashboard"));
+const Products = lazy(() => import("./Pages/Products"));
+const AddProduct = lazy(() => import("./Pages/AddProduct"));
+const LowStock = lazy(() => import("./Pages/LowStock"));
+const Orders = lazy(() => import("./Pages/Orders"));
+const Analytics = lazy(() => import("./Pages/Analytics"));
+const Notifications = lazy(() => import("./Pages/Notifications"));
 
 
 
@@ -1837,6 +1838,14 @@ const generateReport = () => {
 
         <main className="page-content">
 
+          <Suspense
+            fallback={
+              <div className="page-loading" role="status" aria-live="polite">
+                <div className="page-loading-spinner" />
+                <p>Loading page...</p>
+              </div>
+            }
+          >
           <Routes>
 
 
@@ -2028,6 +2037,7 @@ const generateReport = () => {
             />
 
           </Routes>
+          </Suspense>
 
           {showInventoryAlert && criticalProduct && (
             <div
